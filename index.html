@@ -1,0 +1,923 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>中華姓氏尋根地圖 - AI 智慧版</title>
+    
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    
+    <!-- Leaflet CSS & JS -->
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin=""/>
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+
+    <!-- Markdown Parser (Marked) for AI responses -->
+    <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+
+    <!-- Google Generative AI SDK -->
+    <script type="importmap">
+      {
+        "imports": {
+          "@google/generative-ai": "https://esm.run/@google/generative-ai"
+        }
+      }
+    </script>
+
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Noto+Serif+TC:wght@400;700&family=Noto+Sans+TC:wght@400;500;700&display=swap');
+        
+        body {
+            font-family: 'Noto Sans TC', sans-serif;
+            background-color: #f2efe6;
+            background-image: url("https://www.transparenttextures.com/patterns/rice-paper.png");
+        }
+        
+        .font-serif {
+            font-family: 'Noto Serif TC', serif;
+        }
+
+        /* 自定義滾動條 */
+        ::-webkit-scrollbar {
+            width: 8px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #f1f1f1;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #d6d3d1;
+            border-radius: 4px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #a8a29e;
+        }
+
+        /* 地圖容器樣式 */
+        #map {
+            width: 100%;
+            height: 100%;
+            z-index: 1;
+            background: #e8e4d8;
+        }
+
+        /* 氣泡動畫 */
+        .leaflet-interactive {
+            transition: all 0.5s cubic-bezier(0.4, 0, 0.2, 1);
+        }
+        
+        /* 核心區域呼吸燈效果 */
+        @keyframes pulse-ring {
+            0% { transform: scale(0.8); opacity: 0.5; }
+            100% { transform: scale(1.5); opacity: 0; }
+        }
+        
+        /* Markdown Styles */
+        .prose h3 { font-size: 1.25rem; font-weight: bold; margin-top: 1rem; margin-bottom: 0.5rem; color: #7f1d1d; }
+        .prose ul { list-style-type: disc; padding-left: 1.5rem; margin-bottom: 1rem; }
+        .prose p { margin-bottom: 0.75rem; line-height: 1.6; }
+        .prose strong { color: #92400e; }
+        
+        /* Loading Animation */
+        .loading-dots:after {
+            content: '.';
+            animation: dots 1.5s steps(5, end) infinite;
+        }
+        @keyframes dots {
+            0%, 20% { content: '.'; }
+            40% { content: '..'; }
+            60% { content: '...'; }
+            80%, 100% { content: ''; }
+        }
+    </style>
+</head>
+<body class="text-stone-800 h-screen flex flex-col overflow-hidden">
+
+    <!-- 頂部導航 -->
+    <header class="bg-white/90 backdrop-blur-md border-b border-stone-300 shadow-sm z-50 flex-none">
+        <div class="max-w-7xl mx-auto px-4 py-3 flex justify-between items-center">
+            <div class="flex items-center gap-3">
+                <div class="w-10 h-10 bg-red-900 rounded flex items-center justify-center text-white text-xl font-serif border border-yellow-600 shadow-sm">
+                    姓
+                </div>
+                <div>
+                    <h1 class="text-xl md:text-2xl font-serif font-bold text-stone-800">中華姓氏尋根地圖</h1>
+                    <p class="text-xs text-stone-500 hidden md:block">Interactive Map of Chinese Surnames (AI Powered)</p>
+                </div>
+            </div>
+            
+            <div class="flex gap-2">
+                <button onclick="window.switchMode('explore')" id="btn-explore" class="px-4 py-2 rounded-full flex items-center gap-2 text-sm font-bold transition-all bg-stone-800 text-amber-50 shadow-md">
+                    <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="1 6 1 22 8 18 16 22 23 18 23 2 16 6 8 2 1 6"></polygon><line x1="8" y1="2" x2="8" y2="18"></line><line x1="16" y1="6" x2="16" y2="22"></line></svg>
+                    探索
+                </button>
+                <button onclick="window.switchMode('naming')" id="btn-naming" class="px-4 py-2 rounded-full flex items-center gap-2 text-sm font-bold transition-all bg-white text-stone-600 border border-stone-200 hover:bg-purple-50 hover:text-purple-700 hover:border-purple-200">
+                    <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"></path></svg>
+                    AI取名
+                </button>
+                <button onclick="window.switchMode('quiz')" id="btn-quiz" class="px-4 py-2 rounded-full flex items-center gap-2 text-sm font-bold transition-all bg-white text-stone-600 border border-stone-200 hover:bg-red-50">
+                    <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6"></path><path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18"></path><path d="M4 22h16"></path><path d="M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22"></path><path d="M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22"></path><path d="M18 2H6v7a6 6 0 0 0 12 0V2Z"></path></svg>
+                    挑戰
+                </button>
+            </div>
+        </div>
+    </header>
+
+    <!-- 主內容區 -->
+    <main class="flex-1 flex flex-col lg:flex-row overflow-hidden relative">
+        
+        <!-- 左側面板 -->
+        <div class="lg:w-1/3 xl:w-1/4 bg-white/95 backdrop-blur shadow-xl z-20 overflow-y-auto border-r border-stone-200 flex flex-col relative h-1/2 lg:h-full transition-all order-2 lg:order-1" id="sidebar">
+            
+            <!-- 探索模式內容 -->
+            <div id="panel-explore" class="p-6 space-y-6">
+                <!-- 姓氏選擇區 -->
+                <div>
+                    <h3 class="text-sm font-bold text-stone-400 uppercase mb-3 flex items-center gap-2 tracking-wider">
+                        <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"></path><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"></path></svg>
+                        點擊姓氏查看分佈
+                    </h3>
+                    <div class="grid grid-cols-5 gap-2" id="surname-grid">
+                        <!-- JS 生成按鈕 -->
+                    </div>
+                </div>
+
+                <!-- 資訊顯示區 -->
+                <div id="info-card" class="hidden animate-fade-in">
+                    <!-- JS 動態內容 -->
+                </div>
+
+                <!-- 默認提示 -->
+                <div id="default-hint" class="text-center py-10 text-stone-400 border-2 border-dashed border-stone-200 rounded-xl">
+                    <p class="text-lg font-serif text-stone-600 mb-1">開始探索</p>
+                    <p class="text-xs">請點擊上方姓氏，或直接點擊地圖上的圓點</p>
+                </div>
+            </div>
+
+            <!-- AI 取名大師面板 -->
+            <div id="panel-naming" class="hidden p-6 h-full flex flex-col overflow-y-auto">
+                <div class="mb-6">
+                    <h3 class="text-lg font-bold text-purple-900 flex items-center gap-2 mb-2">
+                        <span class="text-2xl">✨</span> AI 靈感取名大師
+                    </h3>
+                    <p class="text-sm text-stone-500">結合傳統詩詞與現代寓意，為您定製專屬好名。</p>
+                </div>
+
+                <div class="space-y-4 bg-purple-50 p-4 rounded-xl border border-purple-100 mb-6">
+                    <div>
+                        <label class="block text-xs font-bold text-purple-800 uppercase mb-1">姓氏 Surname</label>
+                        <input type="text" id="naming-surname" class="w-full p-2 rounded border border-purple-200 focus:outline-none focus:border-purple-500" placeholder="例如：林">
+                    </div>
+                    
+                    <div>
+                        <label class="block text-xs font-bold text-purple-800 uppercase mb-1">性別 Gender</label>
+                        <div class="flex gap-2">
+                            <button onclick="setNamingGender('boy')" id="gender-boy" class="flex-1 py-2 rounded border border-purple-200 bg-white text-stone-600 hover:bg-purple-100 transition-colors">男孩</button>
+                            <button onclick="setNamingGender('girl')" id="gender-girl" class="flex-1 py-2 rounded border border-purple-200 bg-white text-stone-600 hover:bg-purple-100 transition-colors">女孩</button>
+                            <button onclick="setNamingGender('neutral')" id="gender-neutral" class="flex-1 py-2 rounded border border-purple-200 bg-white text-stone-600 hover:bg-purple-100 transition-colors">中性</button>
+                        </div>
+                    </div>
+
+                    <div>
+                        <label class="block text-xs font-bold text-purple-800 uppercase mb-1">風格 Style</label>
+                        <select id="naming-style" class="w-full p-2 rounded border border-purple-200 focus:outline-none focus:border-purple-500 bg-white">
+                            <option value="詩意典雅">詩意典雅 (Poetic)</option>
+                            <option value="大氣響亮">大氣響亮 (Strong)</option>
+                            <option value="聰慧睿智">聰慧睿智 (Wise)</option>
+                            <option value="自然清新">自然清新 (Nature)</option>
+                            <option value="獨特稀少">獨特稀少 (Unique)</option>
+                        </select>
+                    </div>
+
+                    <button onclick="window.generateNames()" class="w-full py-3 bg-purple-700 hover:bg-purple-800 text-white rounded-lg font-bold shadow-md transition-all flex justify-center items-center gap-2 group">
+                        <span class="group-hover:animate-pulse">✨</span> 開始生成
+                    </button>
+                </div>
+
+                <div id="naming-result" class="hidden">
+                     <div class="border-t border-dashed border-stone-300 my-4"></div>
+                     <h4 class="font-bold text-stone-700 mb-3">生成結果：</h4>
+                     <div id="naming-content" class="prose prose-sm prose-stone"></div>
+                </div>
+            </div>
+
+            <!-- 挑戰模式內容 -->
+            <div id="panel-quiz" class="hidden p-6 h-full flex flex-col">
+                <div class="flex justify-between items-center mb-6">
+                    <h3 class="text-lg font-bold text-blue-900 flex items-center gap-2">
+                        <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"></path><line x1="12" y1="17" x2="12.01" y2="17"></line></svg>
+                        地理挑戰
+                    </h3>
+                    <div class="bg-blue-50 text-blue-700 px-3 py-1 rounded-full text-sm font-bold border border-blue-100" id="quiz-score">
+                        得分: 0
+                    </div>
+                </div>
+
+                <div id="quiz-content" class="flex-1">
+                    <!-- 問題與選項將由 JS 插入 -->
+                </div>
+            </div>
+
+            <!-- 版權/說明 -->
+            <div class="mt-auto p-4 border-t border-stone-100 text-xs text-stone-400 text-center">
+                地圖數據來源：高德地圖 (AutoNavi) • 姓氏數據：歷史概略統計<br>
+                ✨ AI 功能由 Google Gemini 提供支援
+            </div>
+        </div>
+
+        <!-- 右側地圖區 -->
+        <div class="flex-1 relative bg-stone-100 order-1 lg:order-2 h-1/2 lg:h-full">
+            <div id="map"></div>
+            
+            <!-- 地圖圖例 -->
+            <div class="absolute bottom-6 left-6 z-[400] bg-white/90 backdrop-blur px-4 py-2 rounded-lg shadow-lg border border-stone-200 text-xs flex flex-col gap-2">
+                <div class="font-bold text-stone-600 mb-1 border-b border-stone-200 pb-1">分佈密度圖例</div>
+                <div class="flex items-center gap-2">
+                    <span class="w-3 h-3 rounded-full bg-red-700 border border-white shadow-sm"></span>
+                    <span>核心 (高密度)</span>
+                </div>
+                <div class="flex items-center gap-2">
+                    <span class="w-3 h-3 rounded-full bg-red-300 border border-white shadow-sm"></span>
+                    <span>常見 (中密度)</span>
+                </div>
+                <div class="flex items-center gap-2">
+                    <span class="w-2 h-2 rounded-full bg-stone-300 border border-white"></span>
+                    <span>一般</span>
+                </div>
+            </div>
+        </div>
+
+    </main>
+
+    <!-- AI 內容 Modal -->
+    <div id="ai-modal" class="fixed inset-0 bg-black/50 z-[1000] hidden flex items-center justify-center p-4 backdrop-blur-sm opacity-0 transition-opacity duration-300">
+        <div class="bg-white rounded-2xl shadow-2xl max-w-lg w-full max-h-[80vh] flex flex-col transform scale-95 transition-transform duration-300" id="ai-modal-content">
+            <div class="p-4 border-b border-stone-100 flex justify-between items-center bg-stone-50 rounded-t-2xl">
+                <h3 class="font-serif font-bold text-lg text-stone-800 flex items-center gap-2">
+                    <span class="text-xl">✨</span> AI 深度溯源
+                </h3>
+                <button onclick="window.closeAiModal()" class="text-stone-400 hover:text-stone-600 p-1">
+                    <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+                </button>
+            </div>
+            <div class="p-6 overflow-y-auto custom-scrollbar">
+                <div id="ai-loading" class="hidden flex flex-col items-center justify-center py-8 text-stone-500">
+                    <div class="w-10 h-10 border-4 border-stone-200 border-t-red-600 rounded-full animate-spin mb-3"></div>
+                    <p class="loading-dots">Gemini 正在翻閱古籍</p>
+                </div>
+                <div id="ai-response" class="prose prose-stone max-w-none text-sm leading-relaxed hidden">
+                    <!-- AI 內容將顯示於此 -->
+                </div>
+            </div>
+            <div class="p-4 border-t border-stone-100 text-center bg-stone-50 rounded-b-2xl">
+                <p class="text-xs text-stone-400">內容由 AI 生成，僅供參考，可能包含不準確資訊。</p>
+            </div>
+        </div>
+    </div>
+
+    <!-- JavaScript 邏輯 (Module Type for Imports) -->
+    <script type="module">
+        import { GoogleGenerativeAI } from "@google/generative-ai";
+
+        // --- Gemini Configuration ---
+        const apiKey = ""; // 系統將自動提供，或在預覽環境中自動注入
+        const genAI = new GoogleGenerativeAI(apiKey);
+        const model = genAI.getGenerativeModel({ model: "gemini-2.5-flash-preview-09-2025" });
+
+        // --- 全局變數 ---
+        let map;
+        let markers = {};
+        let currentMode = 'explore';
+        let selectedSurname = null;
+        let selectedGender = 'neutral';
+        let quizIndex = 0;
+        let quizScore = 0;
+        let showAnswer = false;
+
+        // --- 暴露函數給 window 對象 (因為 type="module") ---
+        window.switchMode = switchMode;
+        window.selectSurname = selectSurname;
+        window.handleAnswer = handleAnswer;
+        window.nextQuestion = nextQuestion;
+        window.setNamingGender = setNamingGender;
+        window.generateNames = generateNames;
+        window.analyzeSurname = analyzeSurname;
+        window.closeAiModal = closeAiModal;
+
+        // --- 數據定義 ---
+        const provincesData = [
+            { id: 'HLJ', name: '黑龍江', lat: 47.85, lng: 127.76, region: '東北', top: ['王', '張', '李', '劉'] },
+            { id: 'JL', name: '吉林', lat: 43.89, lng: 126.57, region: '東北', top: ['王', '李', '張', '劉'] },
+            { id: 'LN', name: '遼寧', lat: 41.29, lng: 122.60, region: '東北', top: ['王', '李', '張', '劉'] },
+            { id: 'NM', name: '內蒙古', lat: 44.02, lng: 114.18, region: '華北', top: ['王', '張', '李', '劉'] },
+            { id: 'BJ', name: '北京', lat: 40.19, lng: 116.41, region: '華北', top: ['王', '張', '李', '劉'] },
+            { id: 'TJ', name: '天津', lat: 39.14, lng: 117.20, region: '華北', top: ['王', '張', '李', '劉'] },
+            { id: 'HE', name: '河北', lat: 38.04, lng: 114.51, region: '華北', top: ['王', '張', '李', '郭'] },
+            { id: 'SX', name: '山西', lat: 37.87, lng: 112.55, region: '華北', top: ['王', '張', '李', '郭'] },
+            { id: 'SD', name: '山東', lat: 36.65, lng: 117.12, region: '華東', top: ['王', '李', '張', '劉'] },
+            { id: 'HA', name: '河南', lat: 34.76, lng: 113.63, region: '華中', top: ['王', '李', '張', '郭'] },
+            { id: 'SN', name: '陝西', lat: 35.26, lng: 109.94, region: '西北', top: ['王', '張', '李', '劉'] },
+            { id: 'GS', name: '甘肅', lat: 37.06, lng: 103.82, region: '西北', top: ['王', '李', '張', '馬'] },
+            { id: 'NX', name: '寧夏', lat: 37.93, lng: 106.17, region: '西北', top: ['王', '馬', '張', '李'] },
+            { id: 'QH', name: '青海', lat: 35.62, lng: 99.02, region: '西北', top: ['李', '張', '馬', '王'] },
+            { id: 'XJ', name: '新疆', lat: 42.12, lng: 85.68, region: '西北', top: ['李', '王', '張', '劉'] },
+            { id: 'XZ', name: '西藏', lat: 31.12, lng: 88.73, region: '西南', top: ['李', '王', '張', '劉'] },
+            { id: 'SC', name: '四川', lat: 30.65, lng: 103.07, region: '西南', top: ['李', '張', '王', '楊'] },
+            { id: 'CQ', name: '重慶', lat: 30.05, lng: 107.87, region: '西南', top: ['李', '張', '陳', '劉'] },
+            { id: 'HB', name: '湖北', lat: 30.97, lng: 112.27, region: '華中', top: ['李', '劉', '張', '胡'] },
+            { id: 'AH', name: '安徽', lat: 31.86, lng: 117.28, region: '華東', top: ['王', '張', '李', '朱'] },
+            { id: 'JS', name: '江蘇', lat: 32.98, lng: 119.46, region: '華東', top: ['王', '張', '陳', '朱'] },
+            { id: 'SH', name: '上海', lat: 31.23, lng: 121.47, region: '華東', top: ['張', '王', '陳', '朱'] },
+            { id: 'ZJ', name: '浙江', lat: 29.15, lng: 119.95, region: '華東', top: ['陳', '王', '林', '徐'] },
+            { id: 'JX', name: '江西', lat: 27.61, lng: 115.72, region: '華東', top: ['劉', '李', '陳', '胡'] },
+            { id: 'HN', name: '湖南', lat: 27.62, lng: 111.85, region: '華中', top: ['李', '劉', '陳', '周'] },
+            { id: 'GZ', name: '貴州', lat: 26.82, lng: 107.03, region: '西南', top: ['楊', '王', '李', '吳'] },
+            { id: 'YN', name: '雲南', lat: 24.88, lng: 101.37, region: '西南', top: ['李', '張', '楊', '王'] },
+            { id: 'FJ', name: '福建', lat: 26.08, lng: 118.30, region: '華東', top: ['林', '陳', '黃', '吳'] },
+            { id: 'TW', name: '台灣', lat: 23.70, lng: 121.00, region: '華東', top: ['陳', '林', '黃', '張'] },
+            { id: 'GD', name: '廣東', lat: 23.33, lng: 113.83, region: '華南', top: ['陳', '李', '黃', '林'] },
+            { id: 'GX', name: '廣西', lat: 23.73, lng: 108.62, region: '華南', top: ['黃', '李', '韋', '陳'] },
+            { id: 'HI', name: '海南', lat: 19.18, lng: 109.75, region: '華南', top: ['陳', '王', '李', '吳'] },
+            { id: 'HK', name: '香港', lat: 22.35, lng: 114.15, region: '華南', top: ['陳', '林', '黃', '李'] }
+        ];
+
+        const surnamesData = {
+            '李': { 
+                pinyin: 'Lǐ', 
+                origin: '源出嬴姓，顓頊帝高陽氏之後。唐朝國姓。', 
+                desc: '「李」是北方第一大姓，在河南、山東、四川、雲南分布極廣。', 
+                celebrity: '李白 (詩仙)',
+                motto: '道德傳家',
+                distribution: { high: ['HA', 'SC', 'SD', 'YN', 'HB', 'HLJ', 'JL', 'LN'], medium: ['HE', 'SX', 'SN', 'CQ', 'GS'] } 
+            },
+            '王': { 
+                pinyin: 'Wáng', 
+                origin: '源出姬姓，周文王第十五子畢公高之後。', 
+                desc: '「王」姓在北方分布密度極高，尤其在河南、山東、河北一帶是絕對大姓。', 
+                celebrity: '王羲之 (書聖)',
+                motto: '三槐世澤',
+                distribution: { high: ['HA', 'SD', 'HE', 'SX', 'LN', 'JS', 'AH', 'TJ', 'BJ'], medium: ['SN', 'NM', 'HLJ', 'JL'] } 
+            },
+            '張': { 
+                pinyin: 'Zhāng', 
+                origin: '源出姬姓，黃帝賜姓張氏，發源於河北清河。', 
+                desc: '「張」姓在北方和長江流域分布很廣，在河南、河北、山東、四川最多。', 
+                celebrity: '張良 (謀聖)',
+                motto: '百忍家風',
+                distribution: { high: ['HA', 'HE', 'SD', 'SC', 'JS', 'AH'], medium: ['HB', 'SN', 'LN', 'JL', 'HLJ', 'GS'] } 
+            },
+            '劉': { 
+                pinyin: 'Liú', 
+                origin: '漢朝國姓，源自祁姓，帝堯之後。', 
+                desc: '「劉」姓分布以北方為主，山東、河北、河南是主要聚集地，江西也有大量分布。', 
+                celebrity: '劉邦 (漢高祖)',
+                motto: '彭城世澤',
+                distribution: { high: ['SD', 'HE', 'HA', 'JX', 'NM', 'LN'], medium: ['SC', 'HN', 'JS', 'HB'] } 
+            },
+            '陳': { 
+                pinyin: 'Chén', 
+                origin: '媯姓，舜帝之後。發源於河南，盛於南方。', 
+                desc: '「陳林半天下」，陳姓是南方第一大姓。廣東、福建、浙江、台灣分布最密。', 
+                celebrity: '陳實 (太丘)',
+                motto: '義門傳家',
+                distribution: { high: ['GD', 'FJ', 'ZJ', 'TW', 'HI', 'HK'], medium: ['GX', 'JS', 'SC', 'CQ'] } 
+            },
+            '楊': { 
+                pinyin: 'Yáng', 
+                origin: '源出姬姓，晉武公之孫。隋朝國姓。', 
+                desc: '「楊」姓在西南地區（四川、貴州、雲南）分布極為廣泛。', 
+                celebrity: '楊震 (關西孔子)',
+                motto: '四知家風',
+                distribution: { high: ['SC', 'GZ', 'YN', 'HA', 'HB'], medium: ['HN', 'CQ', 'GS', 'SN'] } 
+            },
+            '黃': { 
+                pinyin: 'Huáng', 
+                origin: '贏姓，伯益之後。發源於河南潢川，盛於長江南。', 
+                desc: '「黃」姓主要集中在長江以南，廣東、廣西、湖南、江西是核心區域。', 
+                celebrity: '黃香 (扇枕溫席)',
+                motto: '江夏世澤',
+                distribution: { high: ['GD', 'GX', 'HN', 'JX', 'SC', 'FJ'], medium: ['HB', 'ZJ', 'GZ', 'TW'] } 
+            },
+            '趙': { 
+                pinyin: 'Zhào', 
+                origin: '贏姓，造父之後。宋朝國姓。', 
+                desc: '「百家姓」排名第一。典型北方大姓，在河南、河北、山東、東北分布最廣。', 
+                celebrity: '趙匡胤 (宋太祖)',
+                motto: '半部論語治天下',
+                distribution: { high: ['HA', 'HE', 'SD', 'SX', 'LN', 'JL'], medium: ['SN', 'NM', 'AH', 'JS'] } 
+            },
+            '吳': { 
+                pinyin: 'Wú', 
+                origin: '源出姬姓，延陵季札之後。發源於江蘇無錫。', 
+                desc: '「吳」姓是典型的長江流域及東南沿海大姓，廣東、福建、江蘇最多。', 
+                celebrity: '季札 (延陵季子)',
+                motto: '至德傳家',
+                distribution: { high: ['GD', 'FJ', 'JS', 'ZJ', 'AH'], medium: ['GX', 'HI', 'SC', 'HB'] } 
+            },
+            '周': { 
+                pinyin: 'Zhōu', 
+                origin: '姬姓，黃帝之後。發源於陝西。', 
+                desc: '長江流域大姓，湖南、四川、江蘇、湖北分布較多。', 
+                celebrity: '周敦頤 (愛蓮說)',
+                motto: '愛蓮世澤',
+                distribution: { high: ['HN', 'SC', 'JS', 'HB', 'CQ', 'ZJ'], medium: ['AH', 'SD', 'JX', 'GZ'] } 
+            },
+            '徐': { 
+                pinyin: 'Xú', 
+                origin: '贏姓，伯益之子若木之後。發源於安徽泗縣。', 
+                desc: '「徐」姓分布重心在長江下游，江蘇、浙江、安徽、山東分布最密。', 
+                celebrity: '徐達 (中山王)',
+                motto: '東海家風',
+                distribution: { high: ['JS', 'ZJ', 'SD', 'AH', 'JX'], medium: ['HB', 'HN', 'SC', 'GD'] } 
+            },
+            '孫': { 
+                pinyin: 'Sūn', 
+                origin: '源出姬姓及羋姓。兵聖孫武、孫臏為其代表。', 
+                desc: '「孫」姓在北方分布較廣，山東、黑龍江、吉林、河北是主要聚集區。', 
+                celebrity: '孫武 (兵聖)',
+                motto: '兵法傳世',
+                distribution: { high: ['SD', 'HLJ', 'JL', 'LN', 'HE'], medium: ['JS', 'HA', 'AH', 'TJ'] } 
+            },
+            '馬': { 
+                pinyin: 'Mǎ', 
+                origin: '源出嬴姓。也是回族第一大姓。', 
+                desc: '「馬」姓在西北地區（寧夏、青海、甘肅）分布極高，同時在河南也很多。', 
+                celebrity: '馬援 (伏波將軍)',
+                motto: '伏波家風',
+                distribution: { high: ['NX', 'QH', 'GS', 'HA', 'XJ'], medium: ['SD', 'HE', 'AH', 'YN'] } 
+            },
+            '朱': { 
+                pinyin: 'Zhū', 
+                origin: '曹姓。明朝國姓。', 
+                desc: '「朱」姓主要集中在長江下游，江蘇、安徽、浙江是核心區域。', 
+                celebrity: '朱熹 (理學集大成)',
+                motto: '紫陽世澤',
+                distribution: { high: ['JS', 'AH', 'ZJ', 'SD', 'GD'], medium: ['HN', 'HB', 'JX', 'HA'] } 
+            },
+            '胡': { 
+                pinyin: 'Hú', 
+                origin: '媯姓，舜帝之後胡公滿。發源於河南。', 
+                desc: '「胡」姓在長江流域分布廣泛，湖北、湖南、四川、安徽最多。', 
+                celebrity: '胡安國 (春秋傳)',
+                motto: '安定世澤',
+                distribution: { high: ['HB', 'HN', 'SC', 'AH', 'JX'], medium: ['ZJ', 'JS', 'CQ', 'HA'] } 
+            },
+            '郭': { 
+                pinyin: 'Guō', 
+                origin: '姬姓，虢叔之後。發源於河南。', 
+                desc: '「郭」姓是典型的北方大姓，河南、河北、山西、山東分布最密。', 
+                celebrity: '郭子儀 (汾陽王)',
+                motto: '汾陽世澤',
+                distribution: { high: ['HA', 'HE', 'SX', 'SD', 'LN'], medium: ['SC', 'GS', 'SN', 'AH'] } 
+            },
+            '何': { 
+                pinyin: 'Hé', 
+                origin: '姬姓，韓王安之後，音轉為何。', 
+                desc: '「何」姓在南方分布較多，四川、廣東、湖南是主要聚集地。', 
+                celebrity: '何致 (東晉隱士)',
+                motto: '廬江世澤',
+                distribution: { high: ['SC', 'GD', 'HN', 'GX', 'CQ'], medium: ['AH', 'HB', 'GZ', 'JX'] } 
+            },
+            '高': { 
+                pinyin: 'Gāo', 
+                origin: '姜姓，齊國高傒之後。發源於山東。', 
+                desc: '「高」姓在東部和北部較多，江蘇、山東、河北、黑龍江分布較廣。', 
+                celebrity: '高長恭 (蘭陵王)',
+                motto: '渤海家風',
+                distribution: { high: ['JS', 'SD', 'HE', 'HLJ', 'LN'], medium: ['AH', 'HA', 'SX', 'HB'] } 
+            },
+            '林': { 
+                pinyin: 'Lín', 
+                origin: '子姓，比干之後。發源於河南衛輝，盛於福建。', 
+                desc: '「陳林半天下」，林姓是東南沿海霸主。福建、台灣、廣東最多。', 
+                celebrity: '林則徐 (民族英雄)',
+                motto: '忠孝廉節',
+                distribution: { high: ['FJ', 'TW', 'GD', 'ZJ'], medium: ['HI', 'GX', 'JX'] } 
+            },
+            '羅': { 
+                pinyin: 'Luó', 
+                origin: '祝融之後，鬻熊為祖。發源於湖北。', 
+                desc: '「羅」姓是典型的南方大姓，四川、廣東、湖南、江西分布極廣。', 
+                celebrity: '羅貫中 (三國演義)',
+                motto: '豫章世澤',
+                distribution: { high: ['SC', 'GD', 'HN', 'JX', 'GZ'], medium: ['CQ', 'GX', 'HB', 'YN'] } 
+            },
+            '鄭': { 
+                pinyin: 'Zhèng', 
+                origin: '姬姓，鄭桓公之後。發源於河南新鄭。', 
+                desc: '「鄭」姓在福建、廣東、浙江、台灣分布最密。', 
+                celebrity: '鄭成功 (延平郡王)',
+                motto: '滎陽世澤',
+                distribution: { high: ['FJ', 'GD', 'ZJ', 'TW'], medium: ['HA', 'SC', 'HB', 'AH'] } 
+            },
+            '梁': { 
+                pinyin: 'Liáng', 
+                origin: '贏姓，秦仲之後。發源於陝西韓城。', 
+                desc: '「梁」姓是典型的華南大姓，廣東、廣西佔比極高。', 
+                celebrity: '梁啟超 (近代思想家)',
+                motto: '安定傳家',
+                distribution: { high: ['GD', 'GX', 'HI', 'HK'], medium: ['SC', 'SD', 'HN', 'HB'] } 
+            },
+            '謝': { 
+                pinyin: 'Xiè', 
+                origin: '姜姓，申伯之後。發源於河南南陽。', 
+                desc: '「謝」姓主要分布在南方，廣東、四川、湖南、江蘇最多。', 
+                celebrity: '謝安 (東山再起)',
+                motto: '寶樹傳家',
+                distribution: { high: ['GD', 'SC', 'HN', 'JS'], medium: ['GX', 'FJ', 'AH', 'HB'] } 
+            },
+            '宋': { 
+                pinyin: 'Sòng', 
+                origin: '子姓，微子啟之後。發源於河南商丘。', 
+                desc: '「宋」姓是北方大姓，山東、河南、河北、黑龍江分布最廣。', 
+                celebrity: '宋應星 (天工開物)',
+                motto: '京兆世澤',
+                distribution: { high: ['SD', 'HA', 'HE', 'HLJ'], medium: ['AH', 'JS', 'HB', 'SC'] } 
+            },
+            '唐': { 
+                pinyin: 'Táng', 
+                origin: '祁姓，唐堯之後。發源於山西。', 
+                desc: '「唐」姓在長江流域及西南地區分布較多，四川、湖南是中心。', 
+                celebrity: '唐寅 (江南四大才子)',
+                motto: '晉陽世澤',
+                distribution: { high: ['SC', 'HN', 'CQ', 'AH'], medium: ['JS', 'GD', 'GX', 'HB'] } 
+            },
+            '許': { 
+                pinyin: 'Xǔ', 
+                origin: '姜姓，伯夷之後。發源於河南許昌。', 
+                desc: '「許」姓在江蘇、山東、廣東、河南、浙江分布較多。', 
+                celebrity: '許慎 (說文解字)',
+                motto: '汝南世澤',
+                distribution: { high: ['JS', 'SD', 'GD', 'HA', 'ZJ'], medium: ['AH', 'FJ', 'TW', 'SC'] } 
+            },
+            '韓': { 
+                pinyin: 'Hán', 
+                origin: '姬姓，晉國公族之後。發源於山西。', 
+                desc: '「韓」姓是典型的北方姓氏，河南、山東、陝西、河北最多。', 
+                celebrity: '韓信 (兵仙)',
+                motto: '晝錦堂',
+                distribution: { high: ['HA', 'SD', 'SN', 'HE', 'JS'], medium: ['AH', 'HLJ', 'LN', 'SX'] } 
+            },
+            '馮': { 
+                pinyin: 'Féng', 
+                origin: '姬姓，文王第十五子之後。發源於河南滎陽。', 
+                desc: '「馮」姓在廣東、河南、河北、山東分布較密。', 
+                celebrity: '馮異 (大樹將軍)',
+                motto: '始平世澤',
+                distribution: { high: ['GD', 'HA', 'HE', 'SD'], medium: ['SC', 'JS', 'GX', 'SX'] } 
+            },
+            '鄧': { 
+                pinyin: 'Dèng', 
+                origin: '曼姓，商王武丁之後。發源於河南鄧州。', 
+                desc: '「鄧」姓是典型的南方大姓，廣東、四川、湖南最為集中。', 
+                celebrity: '鄧禹 (雲台二十八將)',
+                motto: '南陽世澤',
+                distribution: { high: ['GD', 'SC', 'HN', 'JX'], medium: ['GX', 'HB', 'GZ', 'CQ'] } 
+            },
+            '曹': { 
+                pinyin: 'Cáo', 
+                origin: '姬姓，曹叔振鐸之後。發源於山東定陶。', 
+                desc: '「曹」姓主要分布在北方和長江下游，河南、河北、四川、江蘇最多。', 
+                celebrity: '曹操 (魏武帝)',
+                motto: '譙國世澤',
+                distribution: { high: ['HA', 'HE', 'SC', 'JS', 'SD'], medium: ['AH', 'HN', 'HB', 'LN'] } 
+            }
+        };
+
+        const QuizQuestions = [
+            { question: "「陳林半天下」這句話形容哪兩個姓氏在南方（特別是東南沿海）非常普遍？", options: ["陳、林", "張、王", "李、劉", "黃、楊"], answer: "陳、林", hint: "這兩個姓氏在福建和台灣極其常見。" },
+            { question: "哪個姓氏是「唐朝」的國姓，且在北方及西南地區分布極廣？", options: ["趙", "李", "朱", "劉"], answer: "李", hint: "老子（李耳）也姓這個。" },
+            { question: "「黃」姓的主要分布區域集中在哪裡？", options: ["長江以南（廣東、廣西）", "東北三省", "西北地區", "華北平原"], answer: "長江以南（廣東、廣西）", hint: "廣東和廣西有大量的黃姓人口。" },
+            { question: "山東、河南、河北是傳統中原地區，以下哪個姓氏在這裡分布密度極高？", options: ["王", "林", "黃", "葉"], answer: "王", hint: "這個姓氏的人口總數常年與李姓爭奪第一。" }
+        ];
+
+        // --- 初始化 ---
+        document.addEventListener('DOMContentLoaded', () => {
+            initMap();
+            initSidebar();
+            renderQuiz();
+        });
+
+        function initMap() {
+            map = L.map('map', {
+                center: [35.8617, 104.1954],
+                zoom: 4,
+                zoomControl: false,
+                attributionControl: false
+            });
+
+            L.control.zoom({ position: 'bottomright' }).addTo(map);
+
+            // 改用高德地圖 (AutoNavi) 瓦片源
+            // 這種瓦片源通常無需 API Key 即可訪問，且在國內外加載速度都很快
+            L.tileLayer('https://webrd01.is.autonavi.com/appmaptile?lang=zh_cn&size=1&scale=1&style=8&x={x}&y={y}&z={z}', {
+                attribution: '&copy; <a href="https://ditu.amap.com/">高德地圖</a>',
+                maxZoom: 18,
+                minZoom: 3
+            }).addTo(map);
+
+            provincesData.forEach(prov => {
+                const marker = L.circleMarker([prov.lat, prov.lng], {
+                    radius: 6,
+                    fillColor: '#d6d3d1',
+                    color: '#fff',
+                    weight: 1,
+                    opacity: 1,
+                    fillOpacity: 0.8
+                }).addTo(map);
+
+                const popupContent = `
+                    <div class="text-center min-w-[120px]">
+                        <h3 class="font-bold text-lg text-stone-800">${prov.name}</h3>
+                        <p class="text-xs text-stone-500 mb-2">${prov.region}</p>
+                        <div class="border-t border-stone-200 pt-2">
+                            <div class="text-xs font-bold text-stone-400 mb-1">四大姓</div>
+                            <div class="flex justify-center gap-1">
+                                ${prov.top.map(s => `<span class="bg-amber-100 text-amber-800 px-1 rounded text-sm font-bold">${s}</span>`).join('')}
+                            </div>
+                        </div>
+                    </div>
+                `;
+                marker.bindPopup(popupContent);
+                marker.on('mouseover', function (e) { this.openPopup(); });
+                markers[prov.id] = marker;
+            });
+        }
+
+        function initSidebar() {
+            const grid = document.getElementById('surname-grid');
+            Object.keys(surnamesData).forEach(char => {
+                const btn = document.createElement('button');
+                btn.className = `aspect-square rounded-lg text-xl font-serif font-bold transition-all border-2 border-stone-200 bg-stone-50 text-stone-600 hover:border-red-300 hover:bg-red-50 hover:scale-105`;
+                btn.innerText = char;
+                btn.onclick = () => selectSurname(char);
+                btn.id = `btn-${char}`;
+                grid.appendChild(btn);
+            });
+        }
+
+        // --- 核心邏輯 ---
+
+        function switchMode(mode) {
+            currentMode = mode;
+            
+            const btnExplore = document.getElementById('btn-explore');
+            const btnNaming = document.getElementById('btn-naming');
+            const btnQuiz = document.getElementById('btn-quiz');
+            
+            const panelExplore = document.getElementById('panel-explore');
+            const panelNaming = document.getElementById('panel-naming');
+            const panelQuiz = document.getElementById('panel-quiz');
+
+            // Reset Styles
+            btnExplore.className = "px-4 py-2 rounded-full flex items-center gap-2 text-sm font-bold transition-all bg-white text-stone-600 border border-stone-200 hover:bg-stone-100";
+            btnNaming.className = "px-4 py-2 rounded-full flex items-center gap-2 text-sm font-bold transition-all bg-white text-stone-600 border border-stone-200 hover:bg-purple-50";
+            btnQuiz.className = "px-4 py-2 rounded-full flex items-center gap-2 text-sm font-bold transition-all bg-white text-stone-600 border border-stone-200 hover:bg-red-50";
+            
+            panelExplore.classList.add('hidden');
+            panelNaming.classList.add('hidden');
+            panelQuiz.classList.add('hidden');
+
+            if (mode === 'explore') {
+                btnExplore.className = "px-4 py-2 rounded-full flex items-center gap-2 text-sm font-bold transition-all bg-stone-800 text-amber-50 shadow-md";
+                panelExplore.classList.remove('hidden');
+                if (selectedSurname) updateMapVisuals(selectedSurname);
+                else resetMapVisuals();
+            } else if (mode === 'naming') {
+                btnNaming.className = "px-4 py-2 rounded-full flex items-center gap-2 text-sm font-bold transition-all bg-purple-700 text-white shadow-md";
+                panelNaming.classList.remove('hidden');
+                // 如果在探索模式選了姓氏，自動填入
+                if (selectedSurname) {
+                    document.getElementById('naming-surname').value = selectedSurname;
+                }
+                resetMapVisuals();
+            } else {
+                btnQuiz.className = "px-4 py-2 rounded-full flex items-center gap-2 text-sm font-bold transition-all bg-red-800 text-white shadow-md";
+                panelQuiz.classList.remove('hidden');
+                resetMapVisuals();
+            }
+        }
+
+        function selectSurname(char) {
+            selectedSurname = char;
+            
+            document.querySelectorAll('#surname-grid button').forEach(b => {
+                b.className = `aspect-square rounded-lg text-xl font-serif font-bold transition-all border-2 border-stone-200 bg-stone-50 text-stone-600 hover:border-red-300 hover:bg-red-50`;
+            });
+            const activeBtn = document.getElementById(`btn-${char}`);
+            activeBtn.className = `aspect-square rounded-lg text-xl font-serif font-bold transition-all border-2 bg-red-800 text-white border-red-900 shadow-inner scale-95 ring-2 ring-red-200`;
+
+            const infoCard = document.getElementById('info-card');
+            const defaultHint = document.getElementById('default-hint');
+            const data = surnamesData[char];
+
+            defaultHint.classList.add('hidden');
+            infoCard.classList.remove('hidden');
+            infoCard.innerHTML = `
+                <div class="bg-white p-5 rounded-xl shadow-sm border-l-4 border-red-800 relative overflow-hidden">
+                    <div class="absolute right-0 top-0 opacity-10 text-8xl font-serif pointer-events-none -mr-4 -mt-4 text-red-900">${char}</div>
+                    <div class="flex items-baseline gap-3 mb-3">
+                        <h2 class="text-4xl font-serif font-bold text-red-900">${char}</h2>
+                        <span class="bg-stone-100 text-stone-600 px-2 py-0.5 rounded text-sm font-bold">${data.pinyin}</span>
+                    </div>
+                    <div class="space-y-3 relative z-10">
+                        <div>
+                            <h4 class="text-xs font-bold text-stone-400 uppercase mb-1">起源 Origin</h4>
+                            <p class="text-sm text-stone-700 leading-relaxed font-medium">${data.origin}</p>
+                        </div>
+                        <div class="grid grid-cols-2 gap-2">
+                             <div>
+                                <h4 class="text-xs font-bold text-stone-400 uppercase mb-1">歷史名人 Celebrity</h4>
+                                <p class="text-sm text-red-800 font-bold">${data.celebrity || '---'}</p>
+                             </div>
+                             <div>
+                                <h4 class="text-xs font-bold text-stone-400 uppercase mb-1">家訓堂號 Motto</h4>
+                                <p class="text-sm text-stone-800 font-serif">${data.motto || '---'}</p>
+                             </div>
+                        </div>
+                        <div>
+                            <h4 class="text-xs font-bold text-stone-400 uppercase mb-1">分佈 Distribution</h4>
+                            <p class="text-sm text-stone-700 leading-relaxed">${data.desc}</p>
+                        </div>
+                        <button onclick="window.analyzeSurname('${char}')" class="w-full mt-2 py-2 bg-gradient-to-r from-stone-800 to-stone-700 text-amber-50 rounded-lg text-sm font-bold flex items-center justify-center gap-2 hover:shadow-lg transition-all group">
+                           <span class="group-hover:animate-pulse">✨</span> AI 深度溯源：遷徙故事
+                        </button>
+                    </div>
+                </div>
+            `;
+
+            updateMapVisuals(char);
+        }
+
+        function updateMapVisuals(char) {
+            const data = surnamesData[char];
+            
+            Object.keys(markers).forEach(provId => {
+                const marker = markers[provId];
+                if (data.distribution.high.includes(provId)) {
+                    marker.setStyle({ radius: 20, fillColor: '#b91c1c', fillOpacity: 0.8, color: '#7f1d1d', weight: 2 });
+                    marker.bringToFront(); 
+                } else if (data.distribution.medium.includes(provId)) {
+                    marker.setStyle({ radius: 12, fillColor: '#fca5a5', fillOpacity: 0.6, color: '#b91c1c', weight: 1 });
+                    marker.bringToFront(); 
+                } else {
+                    marker.setStyle({ radius: 6, fillColor: '#e5e7eb', fillOpacity: 0.4, color: '#9ca3af', weight: 1 });
+                }
+            });
+        }
+
+        function resetMapVisuals() {
+            Object.values(markers).forEach(marker => {
+                marker.setStyle({ radius: 6, fillColor: '#d6d3d1', fillOpacity: 0.8, color: '#fff', weight: 1 });
+            });
+        }
+
+        // --- Gemini AI Features ---
+
+        function openAiModal() {
+            const modal = document.getElementById('ai-modal');
+            const modalContent = document.getElementById('ai-modal-content');
+            modal.classList.remove('hidden');
+            setTimeout(() => {
+                modal.classList.remove('opacity-0');
+                modalContent.classList.remove('scale-95');
+                modalContent.classList.add('scale-100');
+            }, 10);
+        }
+
+        function closeAiModal() {
+            const modal = document.getElementById('ai-modal');
+            const modalContent = document.getElementById('ai-modal-content');
+            modal.classList.add('opacity-0');
+            modalContent.classList.remove('scale-100');
+            modalContent.classList.add('scale-95');
+            setTimeout(() => {
+                modal.classList.add('hidden');
+            }, 300);
+        }
+
+        // 1. AI 深度溯源
+        async function analyzeSurname(surname) {
+            openAiModal();
+            const loading = document.getElementById('ai-loading');
+            const responseDiv = document.getElementById('ai-response');
+            
+            loading.classList.remove('hidden');
+            responseDiv.classList.add('hidden');
+            responseDiv.innerHTML = '';
+
+            try {
+                const prompt = `你是精通中國歷史文化的學者。請用生動有趣的語言，詳細介紹中國姓氏「${surname}」。
+                請包含以下內容：
+                1. **歷史起源**：更深入的起源故事。
+                2. **遷徙路線**：歷史上主要的遷徙方向。
+                3. **名人軼事**：一位該姓氏的歷史名人及其簡短故事。
+                4. **家訓精神**：該姓氏代表性的家風或精神。
+                
+                請使用 Markdown 格式回答，使用繁體中文，字數約 300-400 字。`;
+
+                const result = await model.generateContent(prompt);
+                const response = await result.response;
+                const text = response.text();
+
+                loading.classList.add('hidden');
+                responseDiv.classList.remove('hidden');
+                responseDiv.innerHTML = marked.parse(text);
+
+            } catch (error) {
+                loading.classList.add('hidden');
+                responseDiv.classList.remove('hidden');
+                responseDiv.innerHTML = `<p class="text-red-600">抱歉，AI 暫時無法回應。請稍後再試。<br><span class="text-xs text-stone-400">${error.message}</span></p>`;
+            }
+        }
+
+        // 2. AI 取名大師
+        function setNamingGender(gender) {
+            selectedGender = gender;
+            document.getElementById('gender-boy').className = `flex-1 py-2 rounded border transition-colors ${gender === 'boy' ? 'bg-purple-100 border-purple-400 text-purple-900 font-bold' : 'bg-white border-purple-200 text-stone-600'}`;
+            document.getElementById('gender-girl').className = `flex-1 py-2 rounded border transition-colors ${gender === 'girl' ? 'bg-purple-100 border-purple-400 text-purple-900 font-bold' : 'bg-white border-purple-200 text-stone-600'}`;
+            document.getElementById('gender-neutral').className = `flex-1 py-2 rounded border transition-colors ${gender === 'neutral' ? 'bg-purple-100 border-purple-400 text-purple-900 font-bold' : 'bg-white border-purple-200 text-stone-600'}`;
+        }
+
+        async function generateNames() {
+            const surname = document.getElementById('naming-surname').value.trim();
+            const style = document.getElementById('naming-style').value;
+            const resultDiv = document.getElementById('naming-result');
+            const contentDiv = document.getElementById('naming-content');
+
+            if (!surname) {
+                alert('請輸入姓氏');
+                return;
+            }
+
+            resultDiv.classList.remove('hidden');
+            contentDiv.innerHTML = '<div class="text-center py-4 text-purple-600"><span class="loading-dots">AI 正在構思好名</span></div>';
+
+            try {
+                let genderText = '中性';
+                if (selectedGender === 'boy') genderText = '男孩';
+                if (selectedGender === 'girl') genderText = '女孩';
+
+                const prompt = `你是精通中國傳統文化的起名大師。請為姓氏「${surname}」生成 5 個獨特且寓意優美的名字。
+                要求：
+                - 性別：${genderText}
+                - 風格：${style}
+                - 請避開過於通俗的名字。
+                
+                請以 Markdown 列表格式輸出，每個名字包含：
+                **名字** (拼音) - **寓意解析** (包含引用的詩詞或典故若有)。
+                請使用繁體中文。`;
+
+                const result = await model.generateContent(prompt);
+                const response = await result.response;
+                const text = response.text();
+
+                contentDiv.innerHTML = marked.parse(text);
+
+            } catch (error) {
+                contentDiv.innerHTML = `<p class="text-red-600">生成失敗，請稍後再試。</p>`;
+            }
+        }
+
+        // --- 測驗邏輯 ---
+        function renderQuiz() {
+            const container = document.getElementById('quiz-content');
+            const q = QuizQuestions[quizIndex];
+            document.getElementById('quiz-score').innerText = `得分: ${quizScore}`;
+            let html = `<div class="mb-6 animate-fade-in"><p class="text-lg font-serif font-bold text-stone-800 leading-relaxed">${q.question}</p></div><div class="space-y-3">`;
+            q.options.forEach(opt => {
+                let btnClass = "w-full text-left p-4 rounded-lg border border-stone-200 hover:border-blue-400 hover:bg-blue-50 text-stone-700 transition-all bg-white relative overflow-hidden group";
+                let feedback = "";
+                if (showAnswer) {
+                    if (opt === q.answer) {
+                        btnClass = "w-full text-left p-4 rounded-lg border border-green-500 bg-green-50 text-green-900 font-bold";
+                        feedback = '<span class="absolute right-4 top-1/2 -translate-y-1/2 text-green-600">✓</span>';
+                    } else {
+                        btnClass = "w-full text-left p-4 rounded-lg border border-stone-100 bg-stone-50 text-stone-400";
+                    }
+                }
+                html += `<button onclick="window.handleAnswer('${opt}')" ${showAnswer ? 'disabled' : ''} class="${btnClass}">${opt} ${feedback}</button>`;
+            });
+            html += `</div>`;
+            if (showAnswer) {
+                html += `<div class="mt-6 p-4 rounded-lg bg-stone-50 border border-stone-200 animate-fade-in-up"><p class="text-sm font-bold text-stone-500 mb-1">知識小學堂：</p><p class="text-stone-800 mb-4">${q.hint}</p><button onclick="window.nextQuestion()" class="w-full py-3 bg-stone-800 hover:bg-stone-900 text-white rounded-lg flex items-center justify-center gap-2 shadow-lg transition-all">${quizIndex === QuizQuestions.length - 1 ? '重新開始' : '下一題'}<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg></button></div>`;
+            }
+            container.innerHTML = html;
+        }
+
+        function handleAnswer(opt) {
+            if (showAnswer) return;
+            const q = QuizQuestions[quizIndex];
+            if (opt === q.answer) quizScore += 10;
+            showAnswer = true;
+            renderQuiz();
+        }
+
+        function nextQuestion() {
+            if (quizIndex < QuizQuestions.length - 1) quizIndex++;
+            else { quizIndex = 0; quizScore = 0; }
+            showAnswer = false;
+            renderQuiz();
+        }
+    </script>
+</body>
+</html>
